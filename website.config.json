@@ -1,13 +1,13 @@
 {
   "site": {
-    "name": "Minimal Starter",
-    "tagline": "Your Creative Canvas",
-    "description": "A clean, minimal starter template providing the perfect foundation for your next project. Built with modern tools and ready for your creativity.",
+    "name": "XG Tech Services",
+    "tagline": "Fast Tech Support That Saves You Money",
+    "description": "Tech breaks. Slow support costs you. XG fixes it fast so you save money. 24/7 US-based monitoring with 15-minute fix expectation and a 4-hour maximum guarantee.",
     "ogImage": "/og-image.png",
     "twitterHandle": "",
     "contact": {
-      "email": "contact@example.com",
-      "company": "Your Company",
+      "email": "support@xgtech.com",
+      "company": "XG Tech Services",
       "address": ""
     },
     "legal": {
