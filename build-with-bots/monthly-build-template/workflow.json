@@ -1,0 +1,17 @@
+{
+  "name": "[BOT NAME] — Month [N]",
+  "nodes": [],
+  "connections": {},
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true,
+    "saveExecutionProgress": true,
+    "executionTimeout": 300
+  },
+  "meta": {
+    "templateId": "bwb-month-[N]-[bot-slug]",
+    "templateVersion": "1.0.0",
+    "description": "Build With Bots — Month [N]: [BOT NAME]. [ONE SENTENCE DESCRIPTION].",
+    "notes": "Replace this placeholder with the real workflow before release. TEST IN TEST MODE BEFORE ACTIVATING."
+  }
+}

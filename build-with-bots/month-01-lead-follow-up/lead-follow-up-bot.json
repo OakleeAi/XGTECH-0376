@@ -1,0 +1,432 @@
+{
+  "name": "Lead Follow-Up Bot — Month 1",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "lead-intake",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "webhook-trigger",
+      "name": "Lead Intake Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [240, 300],
+      "webhookId": "REPLACE_WITH_YOUR_WEBHOOK_ID",
+      "notes": "Set this URL in your form provider. Copy the Production URL after activating."
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ received: true, lead_id: $json.email }) }}"
+      },
+      "id": "webhook-response",
+      "name": "Respond to Webhook",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [460, 180]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT id, email, sequence_active FROM leads WHERE email = '{{ $json.body.email }}' LIMIT 1",
+        "options": {}
+      },
+      "id": "dedupe-check",
+      "name": "Check for Duplicate Lead",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [460, 300],
+      "credentials": {
+        "postgres": {
+          "id": "REPLACE_WITH_SUPABASE_CREDENTIAL_ID",
+          "name": "Supabase DB"
+        }
+      },
+      "notes": "Replace with your Supabase connection string credential. See SETUP.md for instructions."
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "no-duplicate",
+              "leftValue": "={{ $json.length }}",
+              "rightValue": 0,
+              "operator": {
+                "type": "number",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "duplicate-check-filter",
+      "name": "Is New Lead?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [680, 300]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO leads (email, name, inquiry, source, created_at, sequence_active) VALUES ('{{ $('Lead Intake Webhook').item.json.body.email }}', '{{ $('Lead Intake Webhook').item.json.body.name }}', '{{ $('Lead Intake Webhook').item.json.body.inquiry }}', '{{ $('Lead Intake Webhook').item.json.body.source }}', NOW(), true) RETURNING id",
+        "options": {}
+      },
+      "id": "log-new-lead",
+      "name": "Log New Lead to Supabase",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [900, 240],
+      "credentials": {
+        "postgres": {
+          "id": "REPLACE_WITH_SUPABASE_CREDENTIAL_ID",
+          "name": "Supabase DB"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "resource": "message",
+        "operation": "create",
+        "modelId": {
+          "__rl": true,
+          "value": "claude-sonnet-4-6",
+          "mode": "list"
+        },
+        "messages": {
+          "values": [
+            {
+              "content": "=You are a professional, friendly assistant for {{ $('Lead Intake Webhook').item.json.body.business_name || 'our business' }}.\n\nA new lead just reached out. Here is their information:\n- Name: {{ $('Lead Intake Webhook').item.json.body.name }}\n- Email: {{ $('Lead Intake Webhook').item.json.body.email }}\n- What they are interested in: {{ $('Lead Intake Webhook').item.json.body.inquiry }}\n\nWrite a warm, personalized first response email. Requirements:\n- Under 150 words\n- Sound like a real human, not a robot\n- Acknowledge what they asked about specifically\n- Include one clear next step (book a call, reply with more info, etc.)\n- Do not make promises about pricing or timelines\n- Sign off with the business owner's first name: {{ $('Lead Intake Webhook').item.json.body.owner_name || 'Vince' }}\n\nReturn ONLY the email body text, no subject line, no formatting markers."
+            }
+          ]
+        },
+        "options": {
+          "maxTokens": 300
+        }
+      },
+      "id": "generate-first-message",
+      "name": "Generate Personalized First Message",
+      "type": "@n8n/n8n-nodes-langchain.lmChatAnthropic",
+      "typeVersion": 1.3,
+      "position": [1120, 240],
+      "credentials": {
+        "anthropicApi": {
+          "id": "REPLACE_WITH_ANTHROPIC_CREDENTIAL_ID",
+          "name": "Anthropic API"
+        }
+      },
+      "notes": "Replace REPLACE_WITH_ANTHROPIC_CREDENTIAL_ID with your Anthropic credential. See SETUP.md."
+    },
+    {
+      "parameters": {
+        "fromEmail": "REPLACE_WITH_YOUR_FROM_EMAIL",
+        "toEmail": "={{ $('Lead Intake Webhook').item.json.body.email }}",
+        "subject": "=Re: Your inquiry — {{ $('Lead Intake Webhook').item.json.body.business_name || 'Build With Bots' }}",
+        "emailFormat": "text",
+        "text": "={{ $json.text }}"
+      },
+      "id": "send-first-email",
+      "name": "Send First Email",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [1340, 240],
+      "credentials": {
+        "smtp": {
+          "id": "REPLACE_WITH_SMTP_OR_RESEND_CREDENTIAL_ID",
+          "name": "Email (SMTP or Resend)"
+        }
+      },
+      "notes": "Connect either your SMTP credentials or Resend SMTP relay. See SETUP.md."
+    },
+    {
+      "parameters": {
+        "chatId": "REPLACE_WITH_YOUR_TELEGRAM_CHAT_ID",
+        "text": "=NEW LEAD\n\nName: {{ $('Lead Intake Webhook').item.json.body.name }}\nEmail: {{ $('Lead Intake Webhook').item.json.body.email }}\nInquiry: {{ $('Lead Intake Webhook').item.json.body.inquiry }}\nSource: {{ $('Lead Intake Webhook').item.json.body.source }}\n\nFirst response sent automatically.",
+        "additionalFields": {}
+      },
+      "id": "telegram-alert-new-lead",
+      "name": "Telegram Alert — New Lead",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [1340, 400],
+      "credentials": {
+        "telegramApi": {
+          "id": "REPLACE_WITH_TELEGRAM_CREDENTIAL_ID",
+          "name": "Telegram Bot"
+        }
+      },
+      "notes": "Replace REPLACE_WITH_YOUR_TELEGRAM_CHAT_ID with your personal chat ID or group ID."
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "triggerAtHour": 10,
+              "field": "hours"
+            }
+          ]
+        }
+      },
+      "id": "followup-schedule-trigger",
+      "name": "Daily Follow-Up Check (10am)",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [240, 600],
+      "notes": "Runs daily at 10am. Checks which leads are due for a follow-up message."
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT id, email, name, inquiry, created_at,\n  EXTRACT(DAY FROM NOW() - created_at) as days_since_lead,\n  last_followup_day\nFROM leads\nWHERE sequence_active = true\n  AND replied = false\n  AND last_followup_day < 7\n  AND (\n    (last_followup_day IS NULL AND EXTRACT(DAY FROM NOW() - created_at) >= 1)\n    OR (last_followup_day = 1 AND EXTRACT(DAY FROM NOW() - created_at) >= 3)\n    OR (last_followup_day = 3 AND EXTRACT(DAY FROM NOW() - created_at) >= 7)\n  )",
+        "options": {}
+      },
+      "id": "get-leads-for-followup",
+      "name": "Get Leads Due for Follow-Up",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [460, 600],
+      "credentials": {
+        "postgres": {
+          "id": "REPLACE_WITH_SUPABASE_CREDENTIAL_ID",
+          "name": "Supabase DB"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {},
+          "conditions": [
+            {
+              "leftValue": "={{ $json.length }}",
+              "rightValue": 0,
+              "operator": {
+                "type": "number",
+                "operation": "gt"
+              }
+            }
+          ]
+        }
+      },
+      "id": "any-leads-to-followup",
+      "name": "Any Leads to Follow Up?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [680, 600]
+    },
+    {
+      "parameters": {
+        "fieldToSplitOut": "data",
+        "options": {}
+      },
+      "id": "split-leads",
+      "name": "Split Into Individual Leads",
+      "type": "n8n-nodes-base.splitOut",
+      "typeVersion": 1,
+      "position": [900, 540]
+    },
+    {
+      "parameters": {
+        "resource": "message",
+        "operation": "create",
+        "modelId": {
+          "__rl": true,
+          "value": "claude-sonnet-4-6",
+          "mode": "list"
+        },
+        "messages": {
+          "values": [
+            {
+              "content": "=You are following up on behalf of {{ $('Lead Intake Webhook').item.json.body.business_name || 'our business' }}.\n\nThis lead reached out {{ $json.days_since_lead }} days ago about: {{ $json.inquiry }}\nTheir name is: {{ $json.name }}\nThis is follow-up number: {{ $json.last_followup_day === null ? '1' : ($json.last_followup_day === 1 ? '2' : '3') }}\n\nWrite a brief, non-pushy follow-up email. Requirements:\n- Under 100 words\n- Different tone from the first message\n- Do not mention that this is automated\n- If it is follow-up 1 (day 1): check if they have any questions\n- If it is follow-up 2 (day 3): mention one specific value point related to their inquiry\n- If it is follow-up 3 (day 7): make a soft close offer (book a call, final check-in)\n- Sign off with: {{ $('Lead Intake Webhook').item.json.body.owner_name || 'Vince' }}\n\nReturn ONLY the email body, no subject line."
+            }
+          ]
+        },
+        "options": {
+          "maxTokens": 200
+        }
+      },
+      "id": "generate-followup-message",
+      "name": "Generate Follow-Up Message",
+      "type": "@n8n/n8n-nodes-langchain.lmChatAnthropic",
+      "typeVersion": 1.3,
+      "position": [1120, 540],
+      "credentials": {
+        "anthropicApi": {
+          "id": "REPLACE_WITH_ANTHROPIC_CREDENTIAL_ID",
+          "name": "Anthropic API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "fromEmail": "REPLACE_WITH_YOUR_FROM_EMAIL",
+        "toEmail": "={{ $json.email }}",
+        "subject": "=Following up — {{ $('Lead Intake Webhook').item.json.body.business_name || 'just checking in' }}",
+        "emailFormat": "text",
+        "text": "={{ $json.text }}"
+      },
+      "id": "send-followup-email",
+      "name": "Send Follow-Up Email",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [1340, 540],
+      "credentials": {
+        "smtp": {
+          "id": "REPLACE_WITH_SMTP_OR_RESEND_CREDENTIAL_ID",
+          "name": "Email (SMTP or Resend)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "UPDATE leads SET last_followup_day = {{ $json.days_since_lead }}, updated_at = NOW() WHERE id = '{{ $json.id }}'",
+        "options": {}
+      },
+      "id": "update-followup-status",
+      "name": "Update Follow-Up Status in Supabase",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [1560, 540],
+      "credentials": {
+        "postgres": {
+          "id": "REPLACE_WITH_SUPABASE_CREDENTIAL_ID",
+          "name": "Supabase DB"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "UPDATE leads SET sequence_active = false, replied = true, updated_at = NOW() WHERE id = '{{ $json.lead_id }}'",
+        "options": {}
+      },
+      "id": "stop-sequence-on-reply",
+      "name": "Stop Sequence on Reply",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [240, 900],
+      "credentials": {
+        "postgres": {
+          "id": "REPLACE_WITH_SUPABASE_CREDENTIAL_ID",
+          "name": "Supabase DB"
+        }
+      },
+      "notes": "Trigger this node via a separate webhook when a lead replies. See SETUP.md for reply detection options."
+    },
+    {
+      "parameters": {
+        "chatId": "REPLACE_WITH_YOUR_TELEGRAM_CHAT_ID",
+        "text": "=LEAD REPLIED\n\nName: {{ $json.name }}\nEmail: {{ $json.email }}\n\nSequence stopped. Take it from here.",
+        "additionalFields": {}
+      },
+      "id": "telegram-alert-reply",
+      "name": "Telegram Alert — Lead Replied",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [460, 900],
+      "credentials": {
+        "telegramApi": {
+          "id": "REPLACE_WITH_TELEGRAM_CREDENTIAL_ID",
+          "name": "Telegram Bot"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Lead Intake Webhook": {
+      "main": [
+        [
+          { "node": "Respond to Webhook", "type": "main", "index": 0 },
+          { "node": "Check for Duplicate Lead", "type": "main", "index": 0 }
+        ]
+      ]
+    },
+    "Check for Duplicate Lead": {
+      "main": [
+        [{ "node": "Is New Lead?", "type": "main", "index": 0 }]
+      ]
+    },
+    "Is New Lead?": {
+      "main": [
+        [{ "node": "Log New Lead to Supabase", "type": "main", "index": 0 }],
+        []
+      ]
+    },
+    "Log New Lead to Supabase": {
+      "main": [
+        [{ "node": "Generate Personalized First Message", "type": "main", "index": 0 }]
+      ]
+    },
+    "Generate Personalized First Message": {
+      "main": [
+        [
+          { "node": "Send First Email", "type": "main", "index": 0 },
+          { "node": "Telegram Alert — New Lead", "type": "main", "index": 0 }
+        ]
+      ]
+    },
+    "Daily Follow-Up Check (10am)": {
+      "main": [
+        [{ "node": "Get Leads Due for Follow-Up", "type": "main", "index": 0 }]
+      ]
+    },
+    "Get Leads Due for Follow-Up": {
+      "main": [
+        [{ "node": "Any Leads to Follow Up?", "type": "main", "index": 0 }]
+      ]
+    },
+    "Any Leads to Follow Up?": {
+      "main": [
+        [{ "node": "Split Into Individual Leads", "type": "main", "index": 0 }],
+        []
+      ]
+    },
+    "Split Into Individual Leads": {
+      "main": [
+        [{ "node": "Generate Follow-Up Message", "type": "main", "index": 0 }]
+      ]
+    },
+    "Generate Follow-Up Message": {
+      "main": [
+        [{ "node": "Send Follow-Up Email", "type": "main", "index": 0 }]
+      ]
+    },
+    "Send Follow-Up Email": {
+      "main": [
+        [{ "node": "Update Follow-Up Status in Supabase", "type": "main", "index": 0 }]
+      ]
+    },
+    "Stop Sequence on Reply": {
+      "main": [
+        [{ "node": "Telegram Alert — Lead Replied", "type": "main", "index": 0 }]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true,
+    "saveExecutionProgress": true,
+    "executionTimeout": 300
+  },
+  "staticData": null,
+  "meta": {
+    "templateId": "bwb-month-01-lead-followup",
+    "templateVersion": "1.0.0",
+    "description": "Build With Bots — Month 1: Lead Follow-Up Bot. Receives new leads via webhook, deduplicates, generates a personalized first message using Claude, sends via email, sends timed follow-ups on days 1/3/7, stops on reply, and notifies operator via Telegram.",
+    "notes": "TEST IN TEST MODE BEFORE ACTIVATING. Do not activate until all credentials are connected and a test run completes successfully. See SETUP.md for full instructions."
+  },
+  "_testing_mode": {
+    "instructions": "To run in test mode: 1) Click Test Workflow in n8n (do not activate). 2) Use the test webhook URL shown. 3) Send a POST request with the sample payload from SETUP.md. 4) Verify each node shows green. 5) Check that email was received and Telegram notification sent. 6) Only activate after successful test."
+  }
+}
